@@ -45,3 +45,25 @@ it('FANUC R 正值解析短弧、R 負值解析長弧',()=>{const short=p('G17 G
 it('N4 第 9028 至 9034 行的 G41 與 R 圓弧不產生放射狀錯接',()=>{const machine={...defaultMachine,toolLengthOffsets:{...defaultMachine.toolLengthOffsets,'103':13}},r=parseProgram({name:'n4-9028.nc',text:'G17 G90 G0 X17.546 Y1.989\nG1 G41 D103 X22.539 Y1.728 F150\nG3 X37.096 Y5.492 R25\nG1 X47.807 Y12.185\nG3 X31.909 Y37.627 R15\nG1 X21.198 Y30.934\nG3 X11.433 Y19.501 R25\nG1 G40 X9.48 Y14.898'},8000,[],machine),arcs=r.segments.filter(s=>s.kind==='arc-ccw');expect(arcs).toHaveLength(3);expect(arcs.every(s=>!!s.center)).toBe(true);expect(arcs.every(s=>Math.hypot(s.end.x-s.start.x,s.end.y-s.start.y)<55)).toBe(true);expect(r.diagnostics.map(d=>d.code)).not.toContain('INVALID_ARC_RADIUS')});
  it('G41 的 D 值未設定時明確警告且不偏移',()=>{const r=p('G41 D99 G1 X10 F100');expect(r.diagnostics.map(d=>d.code)).toContain('UNDEFINED_CUTTER_OFFSET');expect(r.segments[0].end.y).toBe(0)});
 });
+
+describe('arc distance and swept bounds', () => {
+  for (const [plane, start, offset, u, v] of [
+    ['G17', 'X10', 'I-10', 'x', 'y'], ['G18', 'X10', 'I-10', 'x', 'z'], ['G19', 'Y10', 'J-10', 'y', 'z'],
+  ] as const) {
+    it(`measures a full circle in ${plane}`, () => {
+      const r = p(`G90 ${plane} G0 ${start}\nG2 ${offset} F60`);
+      expect(r.totals.cutDistance).toBeCloseTo(20 * Math.PI, 8);
+      for (const axis of [u, v]) {
+        expect(r.bounds.min[axis]).toBeCloseTo(-10, 8);
+        expect(r.bounds.max[axis]).toBeCloseTo(10, 8);
+      }
+    });
+  }
+
+  it('includes in-sweep extrema and axial travel of a partial helix', () => {
+    const r = p('G90 G17 G0 X3 Y4\nG3 X-3 Y4 Z5 I-3 J-4 F60');
+    expect(r.bounds.max.y).toBeCloseTo(5);
+    expect(r.bounds.min.y).toBe(0); // initial rapid starts at the origin
+    expect(r.totals.cutDistance).toBeCloseTo(Math.hypot(10 * Math.asin(3 / 5), 5), 8);
+  });
+});

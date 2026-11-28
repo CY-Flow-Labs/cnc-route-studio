@@ -1,8 +1,10 @@
+import { arcLength, describeArc, motionArc, motionBounds } from './geometry';
 import type { Diagnostic, MachineConfig, MotionKind, MotionSegment, ParseResult, Point4, ProgramSource, WorkOffsetCode } from '../types';
 
 const zero=():Point4=>({x:0,y:0,z:0,w:0});
 const dist=(a:Point4,b:Point4)=>Math.hypot(b.x-a.x,b.y-a.y,b.z-a.z,b.w-a.w);
-const arcDist=(a:Point4,b:Point4,c:Point4,plane:string,cw:boolean)=>{const axes=plane==='G18'?(['x','z','y'] as const):plane==='G19'?(['y','z','x'] as const):(['x','y','z'] as const),[u,v,linear]=axes,start=Math.atan2(a[v]-c[v],a[u]-c[u]),end=Math.atan2(b[v]-c[v],b[u]-c[u]);let sweep=end-start;if(cw){if(sweep>=0)sweep-=Math.PI*2;}else if(sweep<=0)sweep+=Math.PI*2;const radius=(Math.hypot(a[u]-c[u],a[v]-c[v])+Math.hypot(b[u]-c[u],b[v]-c[v]))/2,planar=Math.abs(sweep)*radius;return Math.hypot(planar,b[linear]-a[linear],b.w-a.w);};
+const arcDist = (a: Point4, b: Point4, center: Point4, plane: MotionSegment['plane'], clockwise: boolean) =>
+  arcLength(describeArc(a, b, center, plane, clockwise));
 const cutterGeometry=(start:Point4,end:Point4,center:Point4|undefined,kind:MotionKind,plane:MotionSegment['plane'],mode:0|41|42,radius:number)=>{
   if(!mode||radius===0)return {start:{...start},end:{...end},center:center?{...center}:undefined};
   const [u,v]=plane==='G18'?(['x','z'] as const):plane==='G19'?(['y','z'] as const):(['x','y'] as const),shift=(p:Point4,du:number,dv:number)=>({...p,[u]:p[u]+du,[v]:p[v]+dv});
@@ -140,9 +142,19 @@ export function parseProgram(source:ProgramSource, rapidRate=8000, availableSubp
   for(let i=0;i<segments.length-1;i++){const current=segments[i],next=segments[i+1],a=cutterMeta.get(current)!,b=cutterMeta.get(next)!;if(dist(a.nominalEnd,b.nominalStart)>1e-7||!a.mode||a.mode!==b.mode||a.radius!==b.radius||current.plane!==next.plane||a.nominalCenter||b.nominalCenter||!['rapid','cut'].includes(current.kind)||!['rapid','cut'].includes(next.kind))continue;const corner=lineIntersection(current.start,current.end,next.start,next.end,current.plane);if(corner){current.end={...corner};next.start={...corner};}}
   for(let i=0;i<segments.length-1;i++){const current=segments[i],next=segments[i+1],a=cutterMeta.get(current)!,b=cutterMeta.get(next)!;if(dist(a.nominalEnd,b.nominalStart)>1e-7)continue;if(!a.mode&&b.mode)next.start={...current.end};else if(a.mode&&!b.mode)next.start={...current.end};}
   for(const segment of segments){const l=segment.localOffset;segment.machineStart={x:segment.start.x+segment.workOffsetValue.x+l.x,y:segment.start.y+segment.workOffsetValue.y+l.y,z:segment.start.z+segment.workOffsetValue.z+l.z+segment.toolLengthComp,w:segment.start.w+segment.workOffsetValue.w+l.w};segment.machineEnd={x:segment.end.x+segment.workOffsetValue.x+l.x,y:segment.end.y+segment.workOffsetValue.y+l.y,z:segment.end.z+segment.workOffsetValue.z+l.z+segment.toolLengthComp,w:segment.end.w+segment.workOffsetValue.w+l.w};segment.relativeStart=relativePoint(segment.start);segment.relativeEnd=relativePoint(segment.end);const rate=segment.kind==='rapid'?rapidRate:segment.feed,extra=segment.estimatedSeconds-(rate>0?(cutterMeta.get(segment)!.nominalCenter&&['arc-cw','arc-ccw'].includes(segment.kind)?arcDist(cutterMeta.get(segment)!.nominalStart,cutterMeta.get(segment)!.nominalEnd,cutterMeta.get(segment)!.nominalCenter!,segment.plane,segment.kind==='arc-cw'):dist(cutterMeta.get(segment)!.nominalStart,cutterMeta.get(segment)!.nominalEnd))/rate*60:0),length=segment.center&&['arc-cw','arc-ccw'].includes(segment.kind)?arcDist(segment.start,segment.end,segment.center,segment.plane,segment.kind==='arc-cw'):dist(segment.start,segment.end);segment.estimatedSeconds=(rate>0?length/rate*60:0)+Math.max(0,extra);}
-  const points=segments.flatMap(s=>[s.start,s.end]); const min=zero(),max=zero();
-  for(const axis of ['x','y','z','w'] as const){min[axis]=points.length?Math.min(...points.map(p=>p[axis])):0;max[axis]=points.length?Math.max(...points.map(p=>p[axis])):0;}
-  const rapidDistance=segments.filter(s=>s.kind==='rapid').reduce((n,s)=>n+dist(s.start,s.end),0),cutDistance=segments.filter(s=>s.kind!=='rapid').reduce((n,s)=>n+dist(s.start,s.end),0);
+  const min = { ...(segments[0]?.start ?? zero()) }, max = { ...min };
+  let rapidDistance = 0, cutDistance = 0;
+  for (const segment of segments) {
+    const arc = motionArc(segment);
+    const bounds = motionBounds(segment, arc);
+    for (const axis of ['x', 'y', 'z', 'w'] as const) {
+      min[axis] = Math.min(min[axis], bounds.min[axis]);
+      max[axis] = Math.max(max[axis], bounds.max[axis]);
+    }
+    const length = arc ? arcLength(arc) : dist(segment.start, segment.end);
+    if (segment.kind === 'rapid') rapidDistance += length;
+    else cutDistance += length;
+  }
   const finalVariables=Object.fromEntries([...vars].filter(([n])=>(n>=1&&n<=33)||!!commonKind(n)).map(([n,v])=>[String(n),v]));
   return {source,blocks,segments,diagnostics,variableWrites,macroCalls,finalVariables,finalToolGeometry:toolGeometry,finalToolWear:toolWear,finalWorkOffsets:workOffsets,finalSpindleTool:spindleTool,finalPendingTool:pendingTool,complete:!diagnostics.some(d=>d.severity==='error'||['MISSING_SUBPROGRAM','MISSING_MACRO','UNEXECUTED_MACRO','UNRESOLVED_MACRO','UNEXPANDED_CANNED_CYCLE'].includes(d.code)),bounds:{min,max},totals:{rapidDistance,cutDistance,estimatedSeconds:segments.reduce((n,s)=>n+s.estimatedSeconds,0),tools:[...new Set(segments.map(s=>s.tool).filter(Boolean))]}};
 }

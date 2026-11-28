@@ -1,26 +1,119 @@
-import type {MotionSegment,Point4} from '../types';
+import type { MotionSegment, Point4 } from '../types';
 
-const lerp=(a:number,b:number,t:number)=>a+(b-a)*t;
+const turn = 2 * Math.PI;
+const axes = ['x', 'y', 'z', 'w'] as const;
 
-/** 依 FANUC G17/G18/G19 將圓弧取樣；同起終點視為完整 360° 圓。 */
-export function sampleMotionPath(segment:MotionSegment,maxStep=Math.PI/36):Point4[]{
-  if((segment.kind!=='arc-cw'&&segment.kind!=='arc-ccw')||!segment.center)return [{...segment.start},{...segment.end}];
-  const [u,v]=segment.plane==='G18'?(['x','z'] as const):segment.plane==='G19'?(['y','z'] as const):(['x','y'] as const);
-  const start=segment.start,end=segment.end,center=segment.center;
-  const startAngle=Math.atan2(start[v]-center[v],start[u]-center[u]);
-  const endAngle=Math.atan2(end[v]-center[v],end[u]-center[u]);
-  let sweep=endAngle-startAngle;
-  if(segment.kind==='arc-cw'){if(sweep>=-1e-12)sweep-=Math.PI*2;}else if(sweep<=1e-12)sweep+=Math.PI*2;
-  const radius=(Math.hypot(start[u]-center[u],start[v]-center[v])+Math.hypot(end[u]-center[u],end[v]-center[v]))/2;
-  const steps=Math.max(2,Math.ceil(Math.abs(sweep)/maxStep));
-  const points=Array.from({length:steps+1},(_,i)=>{
-    const t=i/steps,angle=startAngle+sweep*t;
-    const point:Point4={x:lerp(start.x,end.x,t),y:lerp(start.y,end.y,t),z:lerp(start.z,end.z,t),w:lerp(start.w,end.w,t)};
-    point[u]=center[u]+radius*Math.cos(angle);point[v]=center[v]+radius*Math.sin(angle);
-    return point;
-  });
-  points[0]={...start};points[points.length-1]={...end};
-  return points;
+export function describeArc(start: Point4, end: Point4, center: Point4, plane: MotionSegment['plane'], clockwise: boolean) {
+  const [u, v, axial] = plane === 'G18' ? ['x', 'z', 'y'] as const
+    : plane === 'G19' ? ['y', 'z', 'x'] as const : ['x', 'y', 'z'] as const;
+  const startAngle = Math.atan2(start[v] - center[v], start[u] - center[u]);
+  const endAngle = Math.atan2(end[v] - center[v], end[u] - center[u]);
+  let sweep = endAngle - startAngle;
+  if (clockwise && sweep >= 0) sweep -= turn;
+  if (!clockwise && sweep <= 0) sweep += turn;
+  const radius = (Math.hypot(start[u] - center[u], start[v] - center[v])
+    + Math.hypot(end[u] - center[u], end[v] - center[v])) / 2;
+  return { start, end, center, u, v, axial, startAngle, sweep, radius };
+}
+
+type Arc = ReturnType<typeof describeArc>;
+export function motionArc(segment: MotionSegment) {
+  if (!segment.center || (segment.kind !== 'arc-cw' && segment.kind !== 'arc-ccw')) return undefined;
+  return describeArc(segment.start, segment.end, segment.center, segment.plane, segment.kind === 'arc-cw');
+}
+
+export function arcLength(arc: Arc) {
+  return Math.hypot(arc.sweep * arc.radius, arc.end[arc.axial] - arc.start[arc.axial], arc.end.w - arc.start.w);
+}
+
+function arcPoint(arc: Arc, t: number): Point4 {
+  if (t <= 0) return { ...arc.start };
+  if (t >= 1) return { ...arc.end };
+  const point = { ...arc.start };
+  for (const axis of [arc.axial, 'w'] as const) point[axis] += t * (arc.end[axis] - arc.start[axis]);
+  const angle = arc.startAngle + t * arc.sweep;
+  point[arc.u] = arc.center[arc.u] + arc.radius * Math.cos(angle);
+  point[arc.v] = arc.center[arc.v] + arc.radius * Math.sin(angle);
+  return point;
+}
+
+function fractionAtAngle(arc: Arc, angle: number) {
+  const delta = (angle - arc.startAngle) * Math.sign(arc.sweep);
+  return ((delta % turn + turn) % turn) / Math.abs(arc.sweep);
+}
+
+export function motionBounds(segment: MotionSegment, arc = motionArc(segment)) {
+  const min = { ...segment.start }, max = { ...segment.start };
+  const include = (point: Point4) => {
+    for (const axis of axes) {
+      min[axis] = Math.min(min[axis], point[axis]);
+      max[axis] = Math.max(max[axis], point[axis]);
+    }
+  };
+  include(segment.end);
+  if (arc) {
+    for (let i = 0; i < 4; i++) {
+      const t = fractionAtAngle(arc, i * Math.PI / 2);
+      if (t > 0 && t < 1) include(arcPoint(arc, t));
+    }
+  }
+  return { min, max };
+}
+
+type Box = { min: Point4; max: Point4 };
+const spatialAxes = ['x', 'y', 'z'] as const;
+const epsilon = 1e-9;
+
+export function motionIntersectsBox(segment: MotionSegment, box: Box, arc = motionArc(segment)): boolean {
+  if (!arc) {
+    // Intersect the three slabs with the finite parameter interval of the move.
+    let first = 0, last = 1;
+    for (const axis of spatialAxes) {
+      const start = segment.start[axis], delta = segment.end[axis] - start;
+      const low = box.min[axis] - epsilon, high = box.max[axis] + epsilon;
+      if (delta === 0) {
+        if (start < low || start > high) return false;
+        continue;
+      }
+      const a = (low - start) / delta, b = (high - start) / delta;
+      first = Math.max(first, Math.min(a, b));
+      last = Math.min(last, Math.max(a, b));
+      if (first > last) return false;
+    }
+    return true;
+  }
+
+  // An arc or helix can enter a closed box only at its start or through a face.
+  const inside = (point: Point4) => spatialAxes.every(axis =>
+    point[axis] >= box.min[axis] - epsilon && point[axis] <= box.max[axis] + epsilon);
+  if (inside(segment.start) || inside(segment.end)) return true;
+  for (const axis of spatialAxes) {
+    for (const face of [box.min[axis], box.max[axis]]) {
+      let fractions: number[];
+      if (axis === arc.axial) {
+        const delta = arc.end[axis] - arc.start[axis];
+        if (delta === 0) continue;
+        fractions = [(face - arc.start[axis]) / delta];
+      } else {
+        if (arc.radius === 0) continue;
+        const offset = face - arc.center[axis];
+        if (Math.abs(offset) > arc.radius + epsilon) continue;
+        const ratio = Math.max(-1, Math.min(1, offset / arc.radius));
+        const angle = axis === arc.u ? Math.acos(ratio) : Math.asin(ratio);
+        const otherAngle = axis === arc.u ? -angle : Math.PI - angle;
+        fractions = [fractionAtAngle(arc, angle), fractionAtAngle(arc, otherAngle)];
+      }
+      if (fractions.some(t => t >= 0 && t <= 1 && inside(arcPoint(arc, t)))) return true;
+    }
+  }
+  return false;
+}
+
+export function sampleMotionPath(segment: MotionSegment, maxStep = Math.PI / 36): Point4[] {
+  const arc = motionArc(segment);
+  if (!arc) return [{ ...segment.start }, { ...segment.end }];
+  const steps = Math.max(2, Math.ceil(Math.abs(arc.sweep) / maxStep));
+  return Array.from({ length: steps + 1 }, (_, i) => arcPoint(arc, i / steps));
 }
 
 export function workToMachine(segment:MotionSegment,point:Point4):Point4{

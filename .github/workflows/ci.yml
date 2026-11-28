@@ -21,3 +21,17 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  windows-launcher:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Verify first launch, reuse and port ownership
+        shell: powershell
+        run: ./tests/windows-launcher.ps1

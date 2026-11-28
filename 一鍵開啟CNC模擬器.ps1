@@ -1,38 +1,61 @@
-$ErrorActionPreference = 'Stop'
-$projectPath = Split-Path -Parent $MyInvocation.MyCommand.Path
-$baseUrl = 'http://127.0.0.1:4173/'
-$port = 4173
+﻿$ErrorActionPreference = 'Stop'
 
-$listening = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue
-if ($listening) {
-    foreach ($listener in $listening) {
+function Get-CncPreviewOwner($Port, $VitePath) {
+    $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+        Where-Object { $_.LocalAddress -in @('127.0.0.1', '0.0.0.0', '::') })
+    foreach ($listener in $listeners) {
         $process = Get-CimInstance Win32_Process -Filter "ProcessId = $($listener.OwningProcess)"
-        if ($process.CommandLine -match 'vite(.|\s)*preview' -and $process.CommandLine -match '4173') {
-            Stop-Process -Id $listener.OwningProcess -Force -ErrorAction SilentlyContinue
+        $commandPattern = '(?:^|\s)"?' + [regex]::Escape($VitePath) + '"?\s+preview(?:\s|$)'
+        if ($process.Name -ne 'node.exe' -or $process.CommandLine -notmatch $commandPattern) {
+            throw "連接埠 $Port 已由其他程式使用。請釋放該連接埠後重試。"
         }
     }
-    Start-Sleep -Milliseconds 500
+    return ($listeners.Count -gt 0)
 }
 
-$npmPath = (Get-Command npm.cmd -ErrorAction Stop).Source
-Start-Process -FilePath $npmPath `
-    -ArgumentList @('run', 'preview', '--', '--host', '127.0.0.1', '--port', "$port") `
-    -WorkingDirectory $projectPath `
-    -WindowStyle Hidden
+function Start-CncPreview($ProjectPath) {
+    $port = 4173
+    $url = "http://127.0.0.1:$port/"
+    $vite = Join-Path $ProjectPath 'node_modules\vite\bin\vite.js'
+    if (-not (Get-CncPreviewOwner $port $vite)) {
+        if (-not (Test-Path -LiteralPath $vite -PathType Leaf)) {
+            throw '請先在專案目錄執行 npm ci 安裝套件。'
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $ProjectPath 'dist\index.html') -PathType Leaf)) {
+            Push-Location -LiteralPath $ProjectPath
+            try {
+                & npm.cmd run build | Out-Host
+                if ($LASTEXITCODE -ne 0) { throw '建置失敗。請在專案目錄執行 npm run build 查看錯誤。' }
+            } finally {
+                Pop-Location
+            }
+        }
+        $node = (Get-Command node.exe -ErrorAction Stop).Source
+        Start-Process -FilePath $node -ArgumentList @(
+            ('"{0}"' -f $vite), 'preview', '--host', '127.0.0.1', '--port', "$port", '--strictPort'
+        ) -WorkingDirectory $ProjectPath -WindowStyle Hidden
+    }
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        if (Get-CncPreviewOwner $port $vite) {
+            try {
+                $response = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 2
+                if ($response.StatusCode -eq 200) { return $url }
+            } catch {
+                # The listener can appear before Vite finishes initializing.
+            }
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    throw '預覽伺服器未就緒。請在專案目錄執行 npm run preview 查看錯誤。'
+}
 
-$ready = $false
-for ($attempt = 0; $attempt -lt 30; $attempt++) {
-    Start-Sleep -Milliseconds 250
+if ($MyInvocation.InvocationName -ne '.') {
     try {
-        $response = Invoke-WebRequest -Uri $baseUrl -UseBasicParsing -TimeoutSec 1
-        if ($response.StatusCode -eq 200) { $ready = $true; break }
-    } catch {}
+        $url = Start-CncPreview $PSScriptRoot
+        Start-Process -FilePath $url
+    } catch {
+        Add-Type -AssemblyName PresentationFramework
+        [void][System.Windows.MessageBox]::Show($_.Exception.Message, 'CNC 模擬器')
+        exit 1
+    }
 }
-if (-not $ready) {
-    Add-Type -AssemblyName PresentationFramework
-    [System.Windows.MessageBox]::Show('CNC 模擬器啟動失敗，請確認 Node.js 與專案套件已安裝。', 'CNC 模擬器') | Out-Null
-    exit 1
-}
-
-$cacheBuster = [DateTimeOffset]::Now.ToUnixTimeMilliseconds()
-Start-Process "$baseUrl`?fresh=$cacheBuster"
