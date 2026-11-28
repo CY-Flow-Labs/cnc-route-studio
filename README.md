@@ -3,6 +3,10 @@
 [![CI](https://github.com/CY-Flow-Labs/cnc-route-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/CY-Flow-Labs/cnc-route-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+**[開啟線上示範：快速移動會撞到夾具嗎？](https://cy-flow-labs.github.io/cnc-route-studio/?demo=fixture)**
+
+調整第 4 行的 Z 高度，即可查看第 5 行快移的夾具警告何時解除。點「在完整 3D 模擬器開啟」可接著編輯同一段合成程式。
+
 目前版本：v1.15.0。公開版以合成範例作為 A／B 預設程式，也可匯入自己的 CNC 程式。支援 FANUC G52 局部座標偏移與 G10 工件座標設定。工件模型只採用已完成的慢速鋒面，鑽孔循環、純 Z/W 進退刀與其他慢速動作以紫色顯示且不納入外形。M31～M34 加工面會反旋至共同工件方向；G55／G57 成對 Z0 完成面優先定義實際面距，排除刀長與越界刀路影響。尺寸線、刻度與文字跟隨轉盤旋轉，並提供 3D 及上、下、前、後、左、右六個正投影視角。解析器亦已修正 G0～G3 取消 G81～G89 的 FANUC 模態行為，缺少循環取消副程式時仍可恢復後續一般鋒削。
 
 繁體中文、離線優先的 Fanuc 類 3+1 軸 CNC 程式設計與教學預檢工具。

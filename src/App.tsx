@@ -1,3 +1,4 @@
+import { fixtureDemoMachine, fixtureProgram, demoHeight } from './fixtureDemo';
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import "./viewer-fixes.css";
@@ -39,13 +40,16 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 const defaultSectionKey = (text: string) => findProgramSections(text).find((section) => section.number === "4024" || section.label.includes("SE-25EW-A3"))?.key ?? "__all";
-export default function App() {
-  const [textA, setA] = useState(sampleA),
-    [textB, setB] = useState(sampleB),
-    [nameA, setNameA] = useState("synthetic-demo-a.nc"),
+export default function App({fixtureHeight}: {fixtureHeight?: string}) {
+  const isDemo = fixtureHeight !== undefined;
+  const initialA = isDemo ? fixtureProgram(demoHeight(fixtureHeight)) : sampleA;
+  const initialB = isDemo ? '' : sampleB;
+  const [textA, setA] = useState(initialA),
+    [textB, setB] = useState(initialB),
+    [nameA, setNameA] = useState(isDemo ? "fixture-demo.nc" : "synthetic-demo-a.nc"),
     [nameB, setNameB] = useState("synthetic-demo-b.nc"),
-    [sectionA, setSectionA] = useState(() => defaultSectionKey(sampleA)),
-    [sectionB, setSectionB] = useState(() => defaultSectionKey(sampleB)),
+    [sectionA, setSectionA] = useState(() => defaultSectionKey(initialA)),
+    [sectionB, setSectionB] = useState(() => defaultSectionKey(initialB)),
     [indexA, setIndexA] = useState(0),
     [indexB, setIndexB] = useState(0),
     [subMotionA,setSubMotionA]=useState(0),
@@ -57,7 +61,7 @@ export default function App() {
     [activeSide,setActiveSide]=useState<"A"|"B">("A"),
     [showA, setShowA] = useState(true),
     [showB, setShowB] = useState(false),
-    [showFixtures, setShowFixtures] = useState(false),
+    [showFixtures, setShowFixtures] = useState(isDemo),
     [editorBVisible, setEditorBVisible] = useState(false),
     [syncAB, setSyncAB] = useState(false),
     [editorSplit, setEditorSplit] = useState(50),
@@ -68,6 +72,7 @@ export default function App() {
     [asideVisible, setAsideVisible] = useState(true),
     [tab, setTab] = useState<"system" | "tool" | "machine" | "macro" | "issues">("issues"),
     [machine, setMachine] = useState<MachineConfig>(() => {
+      if (isDemo) return fixtureDemoMachine;
       try {
         return (
           normalizeMachine(JSON.parse(localStorage.getItem("cnc-machine") || "null") || {})
@@ -76,8 +81,8 @@ export default function App() {
         return defaultMachine;
       }
     }),
-    [overridesA,setOverridesA]=useState<ProgramOverrides>(()=>{try{return {...emptyProgramOverrides(),...JSON.parse(localStorage.getItem('cnc-program-a-overrides')||'{}')} as ProgramOverrides}catch{return emptyProgramOverrides()}}),
-    [overridesB,setOverridesB]=useState<ProgramOverrides>(()=>{try{return {...emptyProgramOverrides(),...JSON.parse(localStorage.getItem('cnc-program-b-overrides')||'{}')} as ProgramOverrides}catch{return emptyProgramOverrides()}});
+    [overridesA,setOverridesA]=useState<ProgramOverrides>(()=>{if(isDemo)return emptyProgramOverrides();try{return {...emptyProgramOverrides(),...JSON.parse(localStorage.getItem('cnc-program-a-overrides')||'{}')} as ProgramOverrides}catch{return emptyProgramOverrides()}}),
+    [overridesB,setOverridesB]=useState<ProgramOverrides>(()=>{if(isDemo)return emptyProgramOverrides();try{return {...emptyProgramOverrides(),...JSON.parse(localStorage.getItem('cnc-program-b-overrides')||'{}')} as ProgramOverrides}catch{return emptyProgramOverrides()}});
   const inputA = useRef<HTMLInputElement>(null),
     inputB = useRef<HTMLInputElement>(null),
     editorsHost = useRef<HTMLDivElement>(null),
@@ -143,11 +148,11 @@ export default function App() {
   }, [playingB, speedB, maxB,indexB,subMotionB,b.blocks,syncAB]);
   useEffect(()=>{const key=(event:KeyboardEvent)=>{if(event.ctrlKey||event.altKey||event.metaKey||/INPUT|TEXTAREA|SELECT/.test((event.target as HTMLElement)?.tagName))return;const code=event.key.toLowerCase();if(!['a','s','d','f'].includes(code))return;event.preventDefault();const side=activeSide==='B'&&showB?'B':'A';if(side==='A'){if(code==='a'){setPlayingA(false);setOverridesA(emptyProgramOverrides());setSubMotionA(0);setIndexA(0);}else if(code==='s')setPlayingA(v=>!v);else{setPlayingA(false);setSubMotionA(0);setIndexA(i=>code==='d'?Math.max(0,i-1):Math.min(maxA,i+1));}}else{if(code==='a'){setPlayingB(false);setOverridesB(emptyProgramOverrides());setSubMotionB(0);setIndexB(0);}else if(code==='s')setPlayingB(v=>!v);else{setPlayingB(false);setSubMotionB(0);setIndexB(i=>code==='d'?Math.max(0,i-1):Math.min(maxB,i+1));}}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[activeSide,showB,maxA,maxB]);
   useEffect(
-    () => localStorage.setItem("cnc-machine", JSON.stringify(machine)),
-    [machine],
+    () => { if (!isDemo) localStorage.setItem("cnc-machine", JSON.stringify(machine)); },
+    [machine,isDemo],
   );
-  useEffect(()=>localStorage.setItem('cnc-program-a-overrides',JSON.stringify(overridesA)),[overridesA]);
-  useEffect(()=>localStorage.setItem('cnc-program-b-overrides',JSON.stringify(overridesB)),[overridesB]);
+  useEffect(()=>{if(!isDemo)localStorage.setItem('cnc-program-a-overrides',JSON.stringify(overridesA))},[overridesA,isDemo]);
+  useEffect(()=>{if(!isDemo)localStorage.setItem('cnc-program-b-overrides',JSON.stringify(overridesB))},[overridesB,isDemo]);
   const setProgramA=(next:MachineConfig)=>setOverridesA(programOverrides(machine,next));
   const setProgramB=(next:MachineConfig)=>setOverridesB(programOverrides(machine,next));
   const open = (side: "A" | "B", file?: File, input?: HTMLInputElement) => {

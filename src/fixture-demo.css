@@ -1,0 +1,16 @@
+.fixture-demo { height:100dvh; overflow:auto; padding:clamp(18px,5vw,64px); color:#e2ecf2; background:#0a131a; font-family:Inter,"Segoe UI",sans-serif; box-sizing:border-box }
+.demo-sheet { max-width:900px; margin:0 auto; }
+.demo-brand { color:#71d7ef; font-weight:650; }
+.demo-sheet h1 { font-size:clamp(26px,5vw,44px); line-height:1.22; }
+.demo-sheet p { line-height:1.6; }
+.demo-grid { margin:24px 0; display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:24px; align-items:start; }
+.demo-grid svg { display:block; width:100%; background:#12212c; border-radius:8px; }
+.demo-grid label { display:flex; justify-content:space-between; margin-top:16px; }
+.demo-grid input { width:100%; margin:8px 0; accent-color:#5cd2ee; }
+.demo-caption { color:#adc1ce; font-size:14px; }
+.demo-code { background:#14222b; padding:12px 12px 12px 3.4em; margin:0; font:16px/1.8 monospace; border-radius:8px; }
+.demo-code li::marker { color:#9fb6c3; }
+.demo-hit,.demo-alert { color:#ffc485; }
+.demo-clear { color:#75e7b2; }
+.demo-open { display:inline-block; color:#80dcf7; padding:8px 0; }
+@media(max-width:640px){.demo-grid{grid-template-columns:1fr; gap:10px}}
