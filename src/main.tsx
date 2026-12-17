@@ -7,7 +7,7 @@ async function start() {
   const query = new URLSearchParams(location.search);
   let page;
   if (query.get('demo') === 'fixture') {
-    const { default: FixtureDemo } = await import('./FixtureDemo');
+    const { default: FixtureDemo } = await import('./FixtureDemoPage');
     page = <FixtureDemo/>;
   } else {
     const { default: App } = await import('./App');
