@@ -1,5 +1,7 @@
 # Contributing to CNC Route Studio
 
+For security issues, use [private reporting](SECURITY.md). 請依安全回報指引私下通報漏洞。
+
 Issues and pull requests are welcome. The project is maintained by CY Flow Labs and focuses on reproducible CNC program parsing and visualization.
 
 ## Report an issue
