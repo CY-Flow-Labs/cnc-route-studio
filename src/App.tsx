@@ -366,7 +366,7 @@ export default function App({fixtureHeight}: {fixtureHeight?: string}) {
         </aside>}
       </section>
       <footer className="app-footer">
-        <span><b>CNC SIM</b>　Dual-Program Simulator　<small>v1.15.0・Finished Face Build</small></span>
+        <span><b>CNC SIM</b>　Dual-Program Simulator　<small>v1.15.1・Finished Face Build</small></span>
         <span className={a.complete && b.complete ? "footer-health ok" : "footer-health warn"}>{a.complete && b.complete ? "Complete" : "Incomplete"}　{a.segments.length + b.segments.length} moves</span>
       </footer>
     </main>

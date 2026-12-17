@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.15.1 - 2026-12-17
+
+- Try the [interactive fixture demo](https://cy-flow-labs.github.io/cnc-route-studio/?demo=fixture) in a browser with synthetic data.
+- Check swept paths and arc extents. Fix Windows preview startup and the fixture demo module name collision.
+- Refresh dependencies and remove unused PWA tooling.
+
+本版加入互動夾具範例，改善刀路掃掠檢查與圓弧範圍計算，修正 Windows 啟動問題並更新相依套件。僅供教學與預檢，實際加工仍須依機台與控制器驗證。
+
 ## 1.15.0 - 2026-09-24
 
 - Refined four-face reconstruction so only completed milling surfaces shape the preview; drilling cycles and axial approach moves remain visible without changing the reconstructed outline.
